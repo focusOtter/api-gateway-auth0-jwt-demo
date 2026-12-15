@@ -110,6 +110,28 @@ Environment variables win over `cdk.json` context. `AUTH0_ISSUER` must include `
 
 ## Run the guided demo
 
+### Browser walkthrough
+
+The Next.js app in `web/` runs the five live webinar steps against the deployed
+`us-east-2` API. It shows the status, selected decoded JWT fields, and the
+Lambda or API Gateway response without returning OAuth credentials to the browser.
+
+Use Node.js 22, then run:
+
+```sh
+cd web
+npm ci
+cp .env.example .env.local
+# Set the two Auth0 client secrets in .env.local.
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). For Vercel, set the project root
+to `web` and configure the two secrets as server-side environment variables.
+The other variables in [`web/.env.example`](web/.env.example) are optional overrides.
+
+### Terminal walkthrough
+
 Create a local `.env` from the example and fill in only the two secrets:
 
 ```sh
