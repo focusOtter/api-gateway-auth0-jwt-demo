@@ -39,17 +39,15 @@ fi
 scope="${AUTH0_SCOPE:-$default_scope}"
 
 # Build JSON without putting the client secret in a process argument list.
-payload=$(CLIENT_ID="$client_id" CLIENT_SECRET="$client_secret" AUDIENCE="$AUTH0_AUDIENCE" SCOPE="$scope" python3 - <<'PY'
-import json
-import os
-print(json.dumps({
-    "grant_type": "client_credentials",
-    "client_id": os.environ["CLIENT_ID"],
-    "client_secret": os.environ["CLIENT_SECRET"],
-    "audience": os.environ["AUDIENCE"],
-    "scope": os.environ["SCOPE"],
-}))
-PY
+payload=$(CLIENT_ID="$client_id" CLIENT_SECRET="$client_secret" AUDIENCE="$AUTH0_AUDIENCE" SCOPE="$scope" node - <<'JS'
+process.stdout.write(JSON.stringify({
+  grant_type: "client_credentials",
+  client_id: process.env.CLIENT_ID,
+  client_secret: process.env.CLIENT_SECRET,
+  audience: process.env.AUDIENCE,
+  scope: process.env.SCOPE,
+}));
+JS
 )
 
 # printf is a bash builtin, so neither the secret-bearing payload nor Auth0's
