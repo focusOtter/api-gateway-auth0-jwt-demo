@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -f .env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source .env
-  set +a
-fi
+# shellcheck disable=SC1091
+source "$(dirname "$0")/env.sh"
+load_dotenv .env
 
 profile="${1:-read-write}"
 if [[ "$profile" != "read-write" && "$profile" != "read-only" ]]; then
