@@ -36,25 +36,43 @@ if [[ "$AUTH0_ISSUER" != */ ]]; then
   exit 1
 fi
 
-response=$(curl -sS --request POST \
-  --url "${AUTH0_ISSUER}oauth/token" \
-  --header 'content-type: application/x-www-form-urlencoded' \
-  --data-urlencode grant_type=client_credentials \
-  --data-urlencode "client_id=${client_id}" \
-  --data-urlencode "client_secret=${client_secret}" \
-  --data-urlencode "audience=${AUTH0_AUDIENCE}" \
-  --data-urlencode "scope=${AUTH0_SCOPE:-$default_scope}")
+scope="${AUTH0_SCOPE:-$default_scope}"
 
-node -e '
-const body = process.argv[1];
-let payload;
-try { payload = JSON.parse(body); } catch {
-  console.error("Auth0 returned a non-JSON response");
-  process.exit(1);
-}
-if (!payload.access_token) {
-  console.error(payload.error_description || payload.error || "Auth0 did not return an access token");
-  process.exit(1);
-}
-process.stdout.write(payload.access_token);
-' "$response"
+# Build JSON without putting the client secret in a process argument list.
+payload=$(CLIENT_ID="$client_id" CLIENT_SECRET="$client_secret" AUDIENCE="$AUTH0_AUDIENCE" SCOPE="$scope" python3 - <<'PY'
+import json
+import os
+print(json.dumps({
+    "grant_type": "client_credentials",
+    "client_id": os.environ["CLIENT_ID"],
+    "client_secret": os.environ["CLIENT_SECRET"],
+    "audience": os.environ["AUDIENCE"],
+    "scope": os.environ["SCOPE"],
+}))
+PY
+)
+
+# printf is a bash builtin, so neither the secret-bearing payload nor Auth0's
+# token-bearing response appears in a child process argument list.
+response=$(printf '%s' "$payload" | curl -sS --request POST \
+  --url "${AUTH0_ISSUER}oauth/token" \
+  --header 'content-type: application/json' \
+  --data-binary @-)
+
+printf '%s' "$response" | node -e '
+let body = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => { body += chunk; });
+process.stdin.on("end", () => {
+  let payload;
+  try { payload = JSON.parse(body); } catch {
+    console.error("Auth0 returned a non-JSON response");
+    process.exit(1);
+  }
+  if (!payload.access_token) {
+    console.error(payload.error_description || payload.error || "Auth0 did not return an access token");
+    process.exit(1);
+  }
+  process.stdout.write(payload.access_token);
+});
+'

@@ -1,7 +1,15 @@
 #!/usr/bin/env node
-const token = process.argv[2] ?? process.env.TOKEN;
+const readStdin = () => new Promise((resolve, reject) => {
+  let body = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => { body += chunk; });
+  process.stdin.on('end', () => resolve(body.trim()));
+  process.stdin.on('error', reject);
+});
+
+const token = process.argv[2] ?? process.env.TOKEN ?? (process.stdin.isTTY ? '' : await readStdin());
 if (!token) {
-  console.error('Usage: node scripts/decode-jwt.mjs <access-token>');
+  console.error('Usage: printf "%s" "$TOKEN" | node scripts/decode-jwt.mjs');
   process.exit(1);
 }
 const parts = token.split('.');

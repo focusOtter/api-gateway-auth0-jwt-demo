@@ -136,17 +136,20 @@ Manual equivalent:
 
 ```sh
 TOKEN=$(scripts/get-token.sh)
+auth_config() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
 
 curl -i "$API_URL/public"
 curl -i "$API_URL/items"
-curl -i -H "Authorization: Bearer $TOKEN" "$API_URL/auth/context"
-curl -i -H "Authorization: Bearer $TOKEN" "$API_URL/items"
+curl -i --config <(auth_config "$TOKEN") "$API_URL/auth/context"
+curl -i --config <(auth_config "$TOKEN") "$API_URL/items"
 curl -i -X POST \
-  -H "Authorization: Bearer $TOKEN" \
+  --config <(auth_config "$TOKEN") \
   -H 'content-type: application/json' \
   --data '{"name":"Ruby","species":"river otter","favoriteSnack":"clam"}' \
   "$API_URL/items"
 ```
+
+The Bash process substitution keeps bearer tokens out of curl's process argument list.
 
 ### Show the 403 case
 
@@ -155,7 +158,7 @@ Request a token from the separate read-only M2M client (`KVHmTmttDKDnQyQcn8tT2Qc
 ```sh
 READ_ONLY_TOKEN=$(scripts/get-token.sh read-only)
 curl -i -X POST \
-  -H "Authorization: Bearer $READ_ONLY_TOKEN" \
+  --config <(auth_config "$READ_ONLY_TOKEN") \
   -H 'content-type: application/json' \
   --data '{"name":"Scout"}' \
   "$API_URL/items"

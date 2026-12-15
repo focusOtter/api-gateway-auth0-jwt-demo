@@ -31,7 +31,8 @@ Talking point: the second call never reaches Lambda. There is no application cod
 
 ```sh
 TOKEN=$(scripts/get-token.sh)
-node scripts/decode-jwt.mjs "$TOKEN"
+printf '%s' "$TOKEN" | node scripts/decode-jwt.mjs
+auth_config() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
 ```
 
 Point at:
@@ -46,7 +47,7 @@ Talking point: the audience is an API identifier, not necessarily a browsable UR
 ## 4. Read with the token — 1 minute
 
 ```sh
-curl -i -H "Authorization: Bearer $TOKEN" "$API_URL/items"
+curl -i --config <(auth_config "$TOKEN") "$API_URL/items"
 ```
 
 Expected `200` with the otter inventory and the machine client's `sub`.
@@ -57,7 +58,7 @@ Talking point: Lambda receives validated claims at `requestContext.authorizer.jw
 
 ```sh
 curl -i -X POST \
-  -H "Authorization: Bearer $TOKEN" \
+  --config <(auth_config "$TOKEN") \
   -H 'content-type: application/json' \
   --data '{"name":"Ruby","species":"river otter","favoriteSnack":"clam"}' \
   "$API_URL/items"
@@ -72,7 +73,7 @@ Talking point: the stateless response is deliberate. Adding a database would mak
 ```sh
 READ_ONLY_TOKEN=$(scripts/get-token.sh read-only)
 curl -i -X POST \
-  -H "Authorization: Bearer $READ_ONLY_TOKEN" \
+  --config <(auth_config "$READ_ONLY_TOKEN") \
   -H 'content-type: application/json' \
   --data '{"name":"Scout"}' \
   "$API_URL/items"

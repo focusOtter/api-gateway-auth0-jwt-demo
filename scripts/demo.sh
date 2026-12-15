@@ -24,6 +24,10 @@ request() {
   curl -sS -w '\nHTTP %{http_code}\n' "$@"
 }
 
+auth_config() {
+  printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"
+}
+
 request '1. Public route — no token' \
   "$API_URL/public"
 
@@ -31,15 +35,15 @@ request '2. Protected route without a token — expect 401' \
   "$API_URL/items"
 
 printf '\n\033[1m3. Machine token claims — decoded locally, not verified again\033[0m\n'
-node scripts/decode-jwt.mjs "$TOKEN" | sed -n '1,28p'
+printf '%s' "$TOKEN" | node scripts/decode-jwt.mjs | sed -n '1,28p'
 
 request '4. Read items with read:items — expect 200' \
-  -H "Authorization: Bearer $TOKEN" \
+  --config <(auth_config) \
   "$API_URL/items"
 
 request '5. Write an item with write:items — expect 201' \
   -X POST \
-  -H "Authorization: Bearer $TOKEN" \
+  --config <(auth_config) \
   -H 'content-type: application/json' \
   --data '{"name":"Ruby","species":"river otter","favoriteSnack":"clam"}' \
   "$API_URL/items"
