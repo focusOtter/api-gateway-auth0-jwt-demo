@@ -1,0 +1,8 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "context": {
+    "auth0Issuer": "https://demo-showcase.us.auth0.com/",
+    "auth0Audience": "https://reinvent-webinar-api.focusotter.com",
+    "allowedOrigins": "http://localhost:3000"
+  }
+}
