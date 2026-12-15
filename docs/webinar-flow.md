@@ -5,10 +5,10 @@ A compact sequence for demonstrating the stack in roughly 10 minutes.
 ## 0. Before going live
 
 - Deploy the stack and copy `ApiUrl`.
-- Put the M2M client secret in an uncommitted `.env`.
+- Put both M2M client secrets in an uncommitted `.env`.
 - Run `scripts/demo.sh` once as a smoke test.
 - Keep two terminals ready: one for curl output, one for `lib/api-gateway-auth0-jwt-stack.ts`.
-- Do not show the client secret. Access tokens are sensitive too; clear or blur them if the recording will be public.
+- Do not show the client secrets. Access tokens are sensitive too; clear or blur them if the recording will be public.
 
 ## 1. Establish the shape — 1 minute
 
@@ -70,7 +70,7 @@ Talking point: the stateless response is deliberate. Adding a database would mak
 ## 6. Valid token, wrong permission — 2 minutes
 
 ```sh
-READ_ONLY_TOKEN=$(AUTH0_SCOPE='read:items' scripts/get-token.sh)
+READ_ONLY_TOKEN=$(scripts/get-token.sh read-only)
 curl -i -X POST \
   -H "Authorization: Bearer $READ_ONLY_TOKEN" \
   -H 'content-type: application/json' \

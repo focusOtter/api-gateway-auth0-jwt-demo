@@ -47,4 +47,4 @@ request '5. Write an item with write:items — expect 201' \
   --data '{"name":"Ruby","species":"river otter","favoriteSnack":"clam"}' \
   "$API_URL/items"
 
-printf '\nTo demonstrate 403, request a token without write:items and repeat step 5.\n'
+printf '\nTo demonstrate 403, use scripts/get-token.sh read-only and repeat step 5 with that token.\n'

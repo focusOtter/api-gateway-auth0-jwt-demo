@@ -29,16 +29,17 @@ The repository defaults to the demo tenant values in [`cdk.json`](cdk.json):
 | Audience | `https://reinvent-webinar-api.focusotter.com` |
 | Signing algorithm | `RS256` |
 | Scopes | `read:items`, `write:items` |
-| M2M test client ID | `R4TnXvRnHWrD5Ev0vV2PQr4jOFlHS6Fi` |
+| M2M read/write client ID | `R4TnXvRnHWrD5Ev0vV2PQr4jOFlHS6Fi` |
+| M2M read-only client ID | `KVHmTmttDKDnQyQcn8tT2QcpnIPsP6oG` |
 
-The issuer's trailing slash is significant. The audience is an API identifier, not a URL that has to resolve in a browser. The client secret is **not** in this repository.
+The issuer's trailing slash is significant. The audience is an API identifier, not a URL that has to resolve in a browser. The client secrets are **not** in this repository.
 
 ## Prerequisites
 
 - Node.js 22 (`nvm use` reads `.nvmrc`)
 - AWS CLI credentials with permission to bootstrap and deploy CDK resources
-- An Auth0 machine-to-machine application authorized for the API above
-- The M2M client secret, exported or placed in a local uncommitted `.env`
+- Auth0 machine-to-machine applications authorized for the API above: one with both scopes and one read-only client for the 403 comparison
+- The M2M client secrets, exported or placed in a local uncommitted `.env`
 
 AWS resources can incur charges. Deploy only into an account and region you intend to use, and destroy the stack when the webinar is done.
 
@@ -75,10 +76,10 @@ Skip this section when using the already configured `demo-showcase` tenant.
 
 1. In **Auth0 Dashboard → Applications → APIs**, create an API with identifier `https://reinvent-webinar-api.focusotter.com` and signing algorithm **RS256**.
 2. On the API's **Permissions** tab, add `read:items` and `write:items`.
-3. In **Applications → Applications**, create or select a **Machine to Machine** application.
-4. Authorize that application for the API and select both permissions.
-5. Copy the client ID and client secret. Keep the secret out of git, tickets, slides and terminal recordings.
-6. If the access token does not contain the expected scopes, review the API's RBAC and access-token settings. API Gateway evaluates scopes in the access token's `scope` or `scp` claim.
+3. In **Applications → Applications**, create or select two **Machine to Machine** applications: a read/write demo client and a read-only demo client.
+4. Authorize both applications for the API. Grant `read:items` and `write:items` to the read/write client; grant only `read:items` to the read-only client.
+5. Copy the client IDs and client secrets. Keep the secrets out of git, tickets, slides and terminal recordings.
+6. If an access token does not contain the expected scopes, review the API's RBAC and access-token settings. API Gateway evaluates scopes in the access token's `scope` or `scp` claim.
 
 ## Deploy the demo stack
 
@@ -109,7 +110,7 @@ Environment variables win over `cdk.json` context. `AUTH0_ISSUER` must include `
 
 ## Run the guided demo
 
-Create a local `.env` from the example and fill in only the secret:
+Create a local `.env` from the example and fill in only the two secrets:
 
 ```sh
 cp .env.example .env
@@ -149,10 +150,10 @@ curl -i -X POST \
 
 ### Show the 403 case
 
-Request a read-only token by overriding `AUTH0_SCOPE`:
+Request a token from the separate read-only M2M client (`KVHmTmttDKDnQyQcn8tT2QcpnIPsP6oG`):
 
 ```sh
-READ_ONLY_TOKEN=$(AUTH0_SCOPE='read:items' scripts/get-token.sh)
+READ_ONLY_TOKEN=$(scripts/get-token.sh read-only)
 curl -i -X POST \
   -H "Authorization: Bearer $READ_ONLY_TOKEN" \
   -H 'content-type: application/json' \
@@ -160,7 +161,7 @@ curl -i -X POST \
   "$API_URL/items"
 ```
 
-The token is valid, but `POST /items` requires `write:items`, so API Gateway returns **403** before Lambda. Auth0 must allow the requested down-scoped token for the M2M client; tenant authorization settings control whether broad or narrowed requested scopes are issued.
+The token is valid, but `POST /items` requires `write:items`, so API Gateway returns **403** before Lambda. Using a second client makes the comparison cleaner than relying on tenant-specific down-scoping behavior: one client is authorized for both permissions, the other only for `read:items`.
 
 `POST` responses include `persisted: false`. The function intentionally keeps no database or mutable state so the webinar focus stays on authorization rather than data consistency across Lambda execution environments.
 
