@@ -119,11 +119,13 @@ export class ApiGatewayAuth0JwtStack extends Stack {
     });
 
     const restIntegration = new apigateway.LambdaIntegration(handler);
+    const restJwtMethods: Array<{ method: string; scopes: string[] }> = [];
     const useRestJwt = (method: apigateway.Method, scopes: string[] = []) => {
       const cfnMethod = method.node.defaultChild as apigateway.CfnMethod;
       cfnMethod.authorizationType = 'JWT';
       cfnMethod.authorizerId = restAuthorizer.attrAuthorizerId;
       if (scopes.length > 0) cfnMethod.authorizationScopes = scopes;
+      restJwtMethods.push({ method: `${method.httpMethod} ${method.resource.path}`, scopes: [...scopes] });
     };
 
     const restPublic = restApi.root.addResource('public');
@@ -142,6 +144,16 @@ export class ApiGatewayAuth0JwtStack extends Stack {
     useRestJwt(restReadMethod, ['read:items']);
     const restWriteMethod = restItems.addMethod('POST', restIntegration);
     useRestJwt(restWriteMethod, ['write:items']);
+
+    restApi.latestDeployment?.addToLogicalId({
+      restJwtAuthorizer: {
+        issuer,
+        audience,
+        algorithm: 'RS256',
+        identitySource: 'method.request.header.Authorization',
+      },
+      restJwtMethods,
+    });
 
     new CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
     new CfnOutput(this, 'HttpApiUrl', { value: httpApi.apiEndpoint });
