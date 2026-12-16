@@ -1,4 +1,5 @@
 import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
+import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import { CorsHttpMethod, HttpApi, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -44,13 +45,17 @@ export class ApiGatewayAuth0JwtStack extends Stack {
       memorySize: 256,
       timeout: Duration.seconds(10),
       logGroup,
+      environment: {
+        ALLOWED_ORIGINS: allowedOrigins.join(','),
+      },
       bundling: {
         minify: true,
         sourceMap: true,
       },
     });
 
-    const api = new HttpApi(this, 'OtterHttpApi', {
+    // Existing pattern: HTTP APIs have concise, high-level CDK authorizer support.
+    const httpApi = new HttpApi(this, 'OtterHttpApi', {
       apiName: 'auth0-jwt-otter-demo',
       corsPreflight: {
         allowOrigins: allowedOrigins,
@@ -60,39 +65,115 @@ export class ApiGatewayAuth0JwtStack extends Stack {
       },
     });
 
-    const authorizer = new HttpJwtAuthorizer('Auth0Jwt', issuer, {
+    const httpAuthorizer = new HttpJwtAuthorizer('Auth0Jwt', issuer, {
       authorizerName: 'auth0-jwt',
       jwtAudience: [audience],
     });
-    const integration = new HttpLambdaIntegration('OtterIntegration', handler);
+    const httpIntegration = new HttpLambdaIntegration('OtterIntegration', handler);
 
-    api.addRoutes({
+    httpApi.addRoutes({
       path: '/public',
       methods: [HttpMethod.GET],
-      integration,
+      integration: httpIntegration,
     });
-    api.addRoutes({
+    httpApi.addRoutes({
       path: '/auth/context',
       methods: [HttpMethod.GET],
-      integration,
-      authorizer,
+      integration: httpIntegration,
+      authorizer: httpAuthorizer,
     });
-    api.addRoutes({
+    httpApi.addRoutes({
       path: '/items',
       methods: [HttpMethod.GET],
-      integration,
-      authorizer,
+      integration: httpIntegration,
+      authorizer: httpAuthorizer,
       authorizationScopes: ['read:items'],
     });
-    api.addRoutes({
+    httpApi.addRoutes({
       path: '/items',
       methods: [HttpMethod.POST],
-      integration,
-      authorizer,
+      integration: httpIntegration,
+      authorizer: httpAuthorizer,
       authorizationScopes: ['write:items'],
     });
 
-    new CfnOutput(this, 'ApiUrl', { value: api.apiEndpoint });
+    // New release: REST APIs can validate the same OIDC JWTs natively.
+    const restApi = new apigateway.RestApi(this, 'OtterRestApi', {
+      restApiName: 'auth0-jwt-otter-rest-demo',
+      deployOptions: { stageName: 'demo' },
+    });
+
+    const restCors = {
+      allowOrigins: allowedOrigins,
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization'],
+      maxAge: Duration.hours(1),
+    };
+
+    const restAuthorizer = new apigateway.CfnAuthorizer(this, 'Auth0RestJwt', {
+      restApiId: restApi.restApiId,
+      name: 'auth0-jwt',
+      type: 'JWT',
+      identitySource: 'method.request.header.Authorization',
+      jwtConfiguration: {
+        defaultAlgorithms: ['RS256'],
+        issuers: [{ issuer, audiences: [audience] }],
+      },
+    });
+
+    for (const [id, type] of [
+      ['RestJwtUnauthorizedCors', apigateway.ResponseType.UNAUTHORIZED],
+      ['RestJwtAccessDeniedCors', apigateway.ResponseType.ACCESS_DENIED],
+    ] as const) {
+      restApi.addGatewayResponse(id, {
+        type,
+        responseHeaders: {
+          'Access-Control-Allow-Origin': `'${allowedOrigins[0]}'`,
+          Vary: `'Origin'`,
+        },
+      });
+    }
+
+    const restIntegration = new apigateway.LambdaIntegration(handler);
+    const restJwtMethods: Array<{ method: string; scopes: string[] }> = [];
+    const useRestJwt = (method: apigateway.Method, scopes: string[] = []) => {
+      const cfnMethod = method.node.defaultChild as apigateway.CfnMethod;
+      cfnMethod.authorizationType = 'JWT';
+      cfnMethod.authorizerId = restAuthorizer.attrAuthorizerId;
+      if (scopes.length > 0) cfnMethod.authorizationScopes = scopes;
+      restJwtMethods.push({ method: `${method.httpMethod} ${method.resource.path}`, scopes: [...scopes] });
+    };
+
+    const restPublic = restApi.root.addResource('public');
+    restPublic.addCorsPreflight(restCors);
+    restPublic.addMethod('GET', restIntegration);
+
+    const restAuth = restApi.root.addResource('auth');
+    const restContext = restAuth.addResource('context');
+    restContext.addCorsPreflight(restCors);
+    const restContextMethod = restContext.addMethod('GET', restIntegration);
+    useRestJwt(restContextMethod);
+
+    const restItems = restApi.root.addResource('items');
+    restItems.addCorsPreflight(restCors);
+    const restReadMethod = restItems.addMethod('GET', restIntegration);
+    useRestJwt(restReadMethod, ['read:items']);
+    const restWriteMethod = restItems.addMethod('POST', restIntegration);
+    useRestJwt(restWriteMethod, ['write:items']);
+
+    restApi.latestDeployment?.addToLogicalId({
+      restJwtAuthorizer: {
+        issuer,
+        audience,
+        algorithm: 'RS256',
+        identitySource: 'method.request.header.Authorization',
+      },
+      restJwtMethods,
+    });
+
+    new CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
+    new CfnOutput(this, 'HttpApiUrl', { value: httpApi.apiEndpoint });
+    new CfnOutput(this, 'RestApiUrl', { value: restApi.url });
     new CfnOutput(this, 'Auth0Issuer', { value: issuer });
     new CfnOutput(this, 'Auth0Audience', { value: audience });
   }

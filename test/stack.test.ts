@@ -52,6 +52,40 @@ describe('API Gateway Auth0 JWT stack', () => {
       Timeout: 10,
     });
     template.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 7 });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: { ALLOWED_ORIGINS: 'https://river.example,http://localhost:3000' } },
+    });
+    template.resourceCountIs('AWS::ApiGateway::Authorizer', 1);
+    template.hasResourceProperties('AWS::ApiGateway::Authorizer', {
+      Name: 'auth0-jwt',
+      Type: 'JWT',
+      IdentitySource: 'method.request.header.Authorization',
+      JwtConfiguration: {
+        DefaultAlgorithms: ['RS256'],
+        Issuers: [{ Issuer: context.auth0Issuer, Audiences: [context.auth0Audience] }],
+      },
+    });
+    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
+      Name: 'auth0-jwt-otter-rest-demo',
+    });
+
+    const gatewayResponses = Object.values(template.findResources('AWS::ApiGateway::GatewayResponse')).map(resource => resource.Properties);
+    expect(gatewayResponses).toHaveLength(2);
+    for (const responseType of ['UNAUTHORIZED', 'ACCESS_DENIED']) {
+      expect(gatewayResponses.find(response => response.ResponseType === responseType)?.ResponseParameters).toMatchObject({
+        'gatewayresponse.header.Access-Control-Allow-Origin': `'https://river.example'`,
+        'gatewayresponse.header.Vary': `'Origin'`,
+      });
+    }
+
+    const restMethods = Object.values(template.findResources('AWS::ApiGateway::Method')).map(resource => resource.Properties);
+    const restBusinessMethods = restMethods.filter(method => method.HttpMethod !== 'OPTIONS');
+    expect(restBusinessMethods).toHaveLength(4);
+    expect(restBusinessMethods.filter(method => method.AuthorizationType === 'JWT')).toHaveLength(3);
+    expect(restBusinessMethods.find(method => method.HttpMethod === 'GET' && method.AuthorizationType === 'NONE')).toMatchObject({ AuthorizationType: 'NONE' });
+    expect(restBusinessMethods.find(method => method.HttpMethod === 'GET' && method.AuthorizationType === 'JWT' && !method.AuthorizationScopes)).toBeTruthy();
+    expect(restBusinessMethods.find(method => method.HttpMethod === 'GET' && method.AuthorizationScopes?.[0] === 'read:items')).toBeTruthy();
+    expect(restBusinessMethods.find(method => method.HttpMethod === 'POST')).toMatchObject({ AuthorizationType: 'JWT', AuthorizationScopes: ['write:items'] });
 
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(resource => resource.Properties);
     expect(routes).toHaveLength(4);

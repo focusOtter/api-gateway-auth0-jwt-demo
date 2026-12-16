@@ -18,8 +18,8 @@ function tokenFor(scope: string) {
   ].join('.');
 }
 
-function request(step: unknown) {
-  return new Request('http://localhost/api/demo', { method: 'POST', body: JSON.stringify({ step }) });
+function request(step: unknown, api?: 'http' | 'rest') {
+  return new Request('http://localhost/api/demo', { method: 'POST', body: JSON.stringify({ step, api }) });
 }
 
 describe('POST /api/demo', () => {
@@ -33,6 +33,8 @@ describe('POST /api/demo', () => {
     vi.stubEnv('AUTH0_READ_ONLY_CLIENT_SECRET', readSecret);
     vi.stubEnv('AUTH0_M2M_CLIENT_SECRET', writeSecret);
     vi.stubEnv('DEMO_API_URL', '');
+    vi.stubEnv('DEMO_HTTP_API_URL', '');
+    vi.stubEnv('DEMO_REST_API_URL', '');
     vi.stubEnv('AUTH0_DOMAIN', '');
     vi.stubEnv('AUTH0_AUDIENCE', '');
     vi.stubEnv('AUTH0_READ_ONLY_CLIENT_ID', '');
@@ -88,6 +90,16 @@ describe('POST /api/demo', () => {
     expect(options?.method).toBe(method);
     expect(new Headers(options?.headers).get('authorization')).toBe(profile === 'none' ? null : `Bearer ${token}`);
     expect(options?.body).toBe(body ? JSON.stringify(body) : undefined);
+  });
+
+
+  it('runs the same public step against the REST API stage URL when selected', async () => {
+    upstream.mockResolvedValueOnce(Response.json({ message: 'REST result' }));
+
+    const response = await handle(request('public', 'rest'));
+    expect(response.status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(upstream.mock.calls[0][0]).toBe('https://arnwivznd1.execute-api.us-east-2.amazonaws.com/demo/public');
   });
 
   it('redacts credentials and the raw token and signature from reflected data', async () => {

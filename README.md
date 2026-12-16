@@ -1,12 +1,19 @@
 # API Gateway + Auth0 JWT authorizer demo
 
-**Little paws. Checked tokens.** A standalone AWS CDK demo of an Amazon API Gateway **HTTP API** protected by an **Auth0 JWT authorizer**. It is intentionally small enough to open live during a webinar while still showing the security boundary that matters: API Gateway accepts or rejects the call before Lambda runs.
+**Little paws. Checked tokens.** A standalone AWS CDK demo that shows the same Auth0-secured routes behind two Amazon API Gateway front doors:
 
-![Architecture: a machine client gets an Auth0 access token, calls API Gateway with the bearer token, and protected routes are checked before Lambda](docs/architecture.png)
+1. an **HTTP API** JWT authorizer — the simpler, lower-cost path teams have used for years;
+2. a **REST API** native JWT authorizer — the newer API Gateway release that brings direct JWT validation to the feature-rich REST API surface.
+
+The repository is intentionally small enough to open live during a webinar while still showing the security boundary that matters: API Gateway accepts or rejects the call before Lambda runs.
+
+![Architecture: a machine client gets an Auth0 access token, calls either API Gateway HTTP API or REST API with the bearer token, and protected routes are checked before Lambda](docs/architecture.png)
 
 [Full-size HTML](docs/architecture.html) · [Vector SVG](docs/architecture.svg) · [Artwork attribution](docs/ATTRIBUTION.md)
 
 ## What this demonstrates
+
+Both API types expose the same route behavior:
 
 | Route | API Gateway authorization | Expected result |
 | --- | --- | --- |
@@ -15,9 +22,45 @@
 | `GET /items` | Valid JWT plus `read:items` | `200` with the otter inventory |
 | `POST /items` | Valid JWT plus `write:items` | `201` when the body is valid |
 
-The Lambda function does **not** verify the JWT again. API Gateway verifies the RS256 signature against Auth0's JWKS, the issuer, audience and token lifetime, then evaluates any route scopes. Accepted claims arrive at Lambda under `event.requestContext.authorizer.jwt.claims`.
+The Lambda function does **not** verify the JWT again. API Gateway verifies the RS256 signature against Auth0's JWKS, the issuer, audience and token lifetime, then evaluates any route scopes. Accepted claims are passed to Lambda in the authorizer context; the handler accepts both HTTP API and REST API proxy-event shapes.
 
 A missing, malformed, expired or otherwise invalid token is rejected with **401**. A valid token that lacks a required route scope is rejected with **403**. Both responses happen before Lambda invocation.
+
+## HTTP API versus REST API
+
+| | HTTP API | REST API |
+| --- | --- | --- |
+| Best webinar framing | Simpler and lower-cost default | Feature-rich API management surface |
+| Pricing posture | Lower per-request price | Higher per-request price; check [current regional pricing](https://aws.amazon.com/api-gateway/pricing/) |
+| JWT support | Native JWT authorizers | Native JWT authorizers are the new release highlighted in this demo |
+| Feature depth | Focused, streamlined API surface | Broader API Gateway features such as usage plans, API keys, request validation, caching, and deeper integration controls |
+| CDK shape in this repo | High-level `HttpJwtAuthorizer` construct | `CfnAuthorizer` with `type: 'JWT'` plus method-level scopes |
+
+Use HTTP APIs when the required feature set fits and cost/simplicity dominate. Use REST APIs when the workload needs API Gateway's broader feature set; the new JWT authorizer means that choice no longer requires a Lambda authorizer just to validate OIDC tokens.
+
+## The code to show live
+
+Open [`lib/api-gateway-auth0-jwt-stack.ts`](lib/api-gateway-auth0-jwt-stack.ts). The two implementations are deliberately adjacent:
+
+- **HTTP API, existing simpler pattern:** the `HttpApi`, `HttpJwtAuthorizer`, and scoped `addRoutes` calls.
+- **REST API, new native JWT release:** the `RestApi`, `CfnAuthorizer` with `type: 'JWT'`, `jwtConfiguration`, and the `useRestJwt` helper applying method scopes.
+
+The REST API authorizer uses the same issuer and audience as the HTTP API:
+
+```ts
+new apigateway.CfnAuthorizer(this, 'Auth0RestJwt', {
+  restApiId: restApi.restApiId,
+  name: 'auth0-jwt',
+  type: 'JWT',
+  identitySource: 'method.request.header.Authorization',
+  jwtConfiguration: {
+    defaultAlgorithms: ['RS256'],
+    issuers: [{ issuer, audiences: [audience] }],
+  },
+});
+```
+
+The contrast to show in the talk is not the token rules — those are intentionally identical — but the API Gateway product choice around them.
 
 ## Verified webinar configuration
 
@@ -47,12 +90,13 @@ AWS resources can incur charges. Deploy only into an account and region you inte
 
 ```text
 bin/app.ts                         CDK application entry point
-lib/api-gateway-auth0-jwt-stack.ts HTTP API, authorizer, routes, Lambda wiring
-lambda/handler.ts                  otter-themed route implementation
+lib/api-gateway-auth0-jwt-stack.ts HTTP API + REST API authorizer comparison
+lambda/handler.ts                  otter-themed routes for both proxy-event shapes
 scripts/get-token.sh               Auth0 client-credentials token helper
-scripts/demo.sh                    guided curl walkthrough
+scripts/demo.sh                    guided curl walkthrough for either API URL
 scripts/decode-jwt.mjs             local JWT decoder for webinar narration
 test/                              handler and CloudFormation assertions
+web/                               live webinar console with HTTP/REST selector
 docs/                              architecture artwork and webinar flow
 ```
 
@@ -66,9 +110,14 @@ npm ci
 npm run lint
 npm test
 npm run synth
+
+cd web
+npm ci
+npm run lint
+npm test
 ```
 
-The tests assert the exact route authorization table, issuer, audience, scopes, CORS configuration, Lambda runtime, and stateless handler behavior.
+The backend tests assert the HTTP and REST route authorization tables, issuer, audience, scopes, CORS configuration, Lambda runtime, and stateless handler behavior. The web tests verify that the console can target either API type without exposing secrets to the browser.
 
 ## Auth0 setup for a fresh tenant
 
@@ -83,10 +132,10 @@ Skip this section when using the already configured `demo-showcase` tenant.
 
 ## Deploy the demo stack
 
-Deploying creates an API Gateway HTTP API, one Node.js 22 Lambda function, its IAM role, and a one-week CloudWatch log group.
+Deploying creates one HTTP API, one REST API, one shared Node.js 22 Lambda function, its IAM role, and a one-week CloudWatch log group.
 
 ```sh
-export AWS_REGION=us-east-1
+export AWS_REGION=us-east-2
 
 # Once per AWS account/region:
 npx cdk bootstrap "aws://$(aws sts get-caller-identity --query Account --output text)/$AWS_REGION"
@@ -95,7 +144,12 @@ npm run synth
 npm run deploy
 ```
 
-CDK prints `ApiGatewayAuth0JwtDemoStack.ApiUrl`. Because the webinar Auth0 values are already in `cdk.json`, no Auth0 environment variables are needed for the default deployment.
+CDK prints two important outputs:
+
+- `HttpApiUrl` — the simpler HTTP API endpoint;
+- `RestApiUrl` — the REST API endpoint, including its stage path such as `/demo/`.
+
+`ApiUrl` is retained as a backward-compatible alias for `HttpApiUrl`. Because the webinar Auth0 values are already in `cdk.json`, no Auth0 environment variables are needed for the default deployment.
 
 To use another tenant or API, override the context values with environment variables before synth/deploy:
 
@@ -112,9 +166,7 @@ Environment variables win over `cdk.json` context. `AUTH0_ISSUER` must include `
 
 ### Browser walkthrough
 
-The Next.js app in `web/` runs the five live webinar steps against the deployed
-`us-east-2` API. It shows the status, selected decoded JWT fields, and the
-Lambda or API Gateway response without returning OAuth credentials to the browser.
+The Next.js app in `web/` runs the five live webinar steps against either deployed API type. Use the **Gateway** selector to compare HTTP API and REST API behavior. It shows the status, selected decoded JWT fields, and the Lambda or API Gateway response without returning OAuth credentials to the browser.
 
 Use Node.js 22, then run:
 
@@ -126,9 +178,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). For Vercel, set the project root
-to `web` and configure the two secrets as server-side environment variables.
-The other variables in [`web/.env.example`](web/.env.example) are optional overrides.
+Open [localhost:3000](http://localhost:3000). For Vercel, set the project root to `web` and configure the two secrets as server-side environment variables. The other variables in [`web/.env.example`](web/.env.example) are optional overrides.
 
 ### Terminal walkthrough
 
@@ -139,10 +189,15 @@ cp .env.example .env
 $EDITOR .env
 ```
 
-Then set the deployed API URL and run the walkthrough:
+Then set either deployed API URL and run the walkthrough:
 
 ```sh
-export API_URL='https://your-api-id.execute-api.us-east-1.amazonaws.com'
+# HTTP API: no stage path
+export API_URL='https://your-http-api-id.execute-api.us-east-2.amazonaws.com'
+scripts/demo.sh
+
+# REST API: includes the stage path
+export API_URL='https://your-rest-api-id.execute-api.us-east-2.amazonaws.com/demo'
 scripts/demo.sh
 ```
 
@@ -192,7 +247,7 @@ The token is valid, but `POST /items` requires `write:items`, so API Gateway ret
 
 ## The CDK security boundary
 
-The key wiring in [`lib/api-gateway-auth0-jwt-stack.ts`](lib/api-gateway-auth0-jwt-stack.ts) is:
+The HTTP API wiring is deliberately small:
 
 ```ts
 const authorizer = new HttpJwtAuthorizer('Auth0Jwt', issuer, {
@@ -200,23 +255,40 @@ const authorizer = new HttpJwtAuthorizer('Auth0Jwt', issuer, {
   jwtAudience: [audience],
 });
 
-api.addRoutes({ path: '/public', methods: [HttpMethod.GET], integration });
 api.addRoutes({ path: '/items', methods: [HttpMethod.GET], integration, authorizer, authorizationScopes: ['read:items'] });
 api.addRoutes({ path: '/items', methods: [HttpMethod.POST], integration, authorizer, authorizationScopes: ['write:items'] });
+```
+
+The REST API wiring makes the new authorizer type explicit:
+
+```ts
+const restAuthorizer = new apigateway.CfnAuthorizer(this, 'Auth0RestJwt', {
+  restApiId: restApi.restApiId,
+  name: 'auth0-jwt',
+  type: 'JWT',
+  identitySource: 'method.request.header.Authorization',
+  jwtConfiguration: {
+    defaultAlgorithms: ['RS256'],
+    issuers: [{ issuer, audiences: [audience] }],
+  },
+});
+
+cfnMethod.authorizationType = 'JWT';
+cfnMethod.authorizationScopes = ['read:items'];
 ```
 
 That small surface is the talk track:
 
 - the public route deliberately has no authorizer;
-- the JWT authorizer is attached at the route level;
-- read and write permissions differ by route;
+- the JWT authorizer is attached at the route or method level;
+- read and write permissions differ by operation;
 - Lambda is an enforcement beneficiary, not the first enforcement point.
 
 CORS is also configured, but it is not authentication. CORS tells browsers whether an origin may make or read a cross-origin request. The JWT authorizer authenticates the bearer token and authorizes scopes independently.
 
 ## Webinar flow
 
-Use [`docs/webinar-flow.md`](docs/webinar-flow.md) for a compact live-demo sequence with talking points, expected status codes and fallback explanations.
+Use [`docs/webinar-flow.md`](docs/webinar-flow.md) for a compact live-demo sequence with talking points, expected status codes, side-by-side code moments, and slide-ready comparison bullets.
 
 ## Clean up
 
@@ -228,8 +300,10 @@ This removes the stack resources. It does not remove the shared CDK bootstrap st
 
 ## References
 
+- [Securing REST APIs with JWT authorizers in Amazon API Gateway](https://aws.amazon.com/blogs/compute/securing-rest-apis-with-jwt-authorizers-in-amazon-api-gateway/)
 - [Control access to HTTP APIs with JWT authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)
 - [HTTP API route authorization scopes](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-access-control-oauth.html)
+- [API Gateway pricing](https://aws.amazon.com/api-gateway/pricing/)
 - [AWS CDK API Gateway v2](https://docs.aws.amazon.com/cdk/api/v2/docs/aws-cdk-lib.aws_apigatewayv2-readme.html)
 - [Auth0: register APIs](https://auth0.com/docs/get-started/apis)
 - [Auth0: client credentials flow](https://auth0.com/docs/get-started/authentication-and-authorization-flow/client-credentials-flow)

@@ -15,6 +15,7 @@ function Json({ value }: { value: unknown }) {
 }
 
 export default function Home() {
+  const [api, setApi] = useState<'http' | 'rest'>('http');
   const [run, setRun] = useState<Run>();
   const [statuses, setStatuses] = useState<Partial<Record<Step['id'], number>>>({});
   const active = steps.find(step => step.id === run?.id);
@@ -28,7 +29,7 @@ export default function Home() {
       const response = await fetch('/api/demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ step: id }),
+        body: JSON.stringify({ step: id, api }),
         cache: 'no-store',
       });
       const data = await response.json();
@@ -55,7 +56,7 @@ export default function Home() {
         <div>
           <p className="eyebrow"><span /> THE RIVER CHECKPOINT</p>
           <h1 id="hero-title">Little paws. <em>Checked tokens.</em></h1>
-          <p className="intro">Run five live requests to see how an Auth0 JWT authorizer lets Amazon API Gateway check tokens and scopes before Lambda runs.</p>
+          <p className="intro">Run five live requests through either the simpler HTTP API or the feature-rich REST API. Both use the same Auth0 JWT authorizer boundary before Lambda runs.</p>
         </div>
         <div className="river-card" aria-hidden="true">
           <div className="river-line" />
@@ -76,7 +77,16 @@ export default function Home() {
         <section className="card" aria-labelledby="steps-heading">
           <div className="section-heading">
             <div><p className="eyebrow">LIVE REQUESTS</p><h2 id="steps-heading">Run the demo</h2></div>
-            <span className="tag">HTTP API</span>
+            <label className="api-picker">Gateway
+              <select aria-label="API Gateway type" value={api} disabled={busy} onChange={event => {
+                setApi(event.target.value as 'http' | 'rest');
+                setRun(undefined);
+                setStatuses({});
+              }}>
+                <option value="http">HTTP API · simpler</option>
+                <option value="rest">REST API · more features</option>
+              </select>
+            </label>
           </div>
           <ol className="step-list">
             {steps.map((step, index) => {
