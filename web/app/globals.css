@@ -36,6 +36,8 @@ h1 em { color: #4c7051; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
 .section-heading h2 { margin: 0; font: 400 28px/1 Georgia, serif; letter-spacing: -.5px; }
 .tag { border: 1px solid #bec9ad; border-radius: 4px; padding: 4px 6px; }
+.api-picker { display: flex; align-items: center; gap: 8px; font: 700 11px/1.4 monospace; letter-spacing: 1px; text-transform: uppercase; }
+.api-picker select { border: 1px solid #bec9ad; border-radius: 4px; background: #f8f5ec; color: #17251d; padding: 6px; font: inherit; }
 .step-list { list-style: none; display: grid; gap: 5px; margin: 0; padding: 0; }
 .step { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); text-align: left; cursor: pointer; }
 .step:hover:not(:disabled), .step[aria-pressed="true"] { border-color: #719176; background: #edf0dd; }

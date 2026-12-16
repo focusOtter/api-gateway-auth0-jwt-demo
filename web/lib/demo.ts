@@ -7,6 +7,20 @@ const clientIds = {
 };
 
 type TokenProfile = keyof typeof clientIds;
+
+const defaultApiUrls = {
+  http: 'https://qq205cdwi4.execute-api.us-east-2.amazonaws.com',
+  rest: 'https://arnwivznd1.execute-api.us-east-2.amazonaws.com/demo/',
+};
+
+export type ApiKind = keyof typeof defaultApiUrls;
+
+function apiUrlFor(api: ApiKind) {
+  const configured = api === 'http'
+    ? process.env.DEMO_HTTP_API_URL || process.env.DEMO_API_URL
+    : process.env.DEMO_REST_API_URL;
+  return (configured || defaultApiUrls[api]).replace(/\/$/, '');
+}
 type Token = { value: string; expiresAt: number };
 const tokens = new Map<TokenProfile, Token>();
 const pendingTokens = new Map<TokenProfile, Promise<Token>>();
@@ -107,7 +121,7 @@ function parseBody(text: string): unknown {
   }
 }
 
-export async function runDemo(step: Step, fetcher: typeof fetch = fetch): Promise<DemoResult> {
+export async function runDemo(step: Step, api: ApiKind = 'http', fetcher: typeof fetch = fetch): Promise<DemoResult> {
   const token = step.tokenProfile === 'none' ? null : await getToken(step.tokenProfile, fetcher);
   const decoded = token ? decodeJwt(token) : { jwtHeader: null, jwtClaims: null };
   const headers = new Headers();
@@ -123,8 +137,7 @@ export async function runDemo(step: Step, fetcher: typeof fetch = fetch): Promis
   let response: Response;
   let text: string;
   try {
-    const apiUrl = (process.env.DEMO_API_URL || 'https://qq205cdwi4.execute-api.us-east-2.amazonaws.com').replace(/\/$/, '');
-    response = await fetcher(`${apiUrl}${step.path}`, {
+    response = await fetcher(`${apiUrlFor(api)}${step.path}`, {
       method: step.method, headers, body, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000),
     });
     text = await response.text();
