@@ -52,6 +52,9 @@ describe('API Gateway Auth0 JWT stack', () => {
       Timeout: 10,
     });
     template.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 7 });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: { ALLOWED_ORIGINS: 'https://river.example,http://localhost:3000' } },
+    });
     template.resourceCountIs('AWS::ApiGateway::Authorizer', 1);
     template.hasResourceProperties('AWS::ApiGateway::Authorizer', {
       Name: 'auth0-jwt',
@@ -65,6 +68,15 @@ describe('API Gateway Auth0 JWT stack', () => {
     template.hasResourceProperties('AWS::ApiGateway::RestApi', {
       Name: 'auth0-jwt-otter-rest-demo',
     });
+
+    const gatewayResponses = Object.values(template.findResources('AWS::ApiGateway::GatewayResponse')).map(resource => resource.Properties);
+    expect(gatewayResponses).toHaveLength(2);
+    for (const responseType of ['UNAUTHORIZED', 'ACCESS_DENIED']) {
+      expect(gatewayResponses.find(response => response.ResponseType === responseType)?.ResponseParameters).toMatchObject({
+        'gatewayresponse.header.Access-Control-Allow-Origin': `'https://river.example'`,
+        'gatewayresponse.header.Vary': `'Origin'`,
+      });
+    }
 
     const restMethods = Object.values(template.findResources('AWS::ApiGateway::Method')).map(resource => resource.Properties);
     const restBusinessMethods = restMethods.filter(method => method.HttpMethod !== 'OPTIONS');

@@ -45,6 +45,9 @@ export class ApiGatewayAuth0JwtStack extends Stack {
       memorySize: 256,
       timeout: Duration.seconds(10),
       logGroup,
+      environment: {
+        ALLOWED_ORIGINS: allowedOrigins.join(','),
+      },
       bundling: {
         minify: true,
         sourceMap: true,
@@ -117,6 +120,19 @@ export class ApiGatewayAuth0JwtStack extends Stack {
         issuers: [{ issuer, audiences: [audience] }],
       },
     });
+
+    for (const [id, type] of [
+      ['RestJwtUnauthorizedCors', apigateway.ResponseType.UNAUTHORIZED],
+      ['RestJwtAccessDeniedCors', apigateway.ResponseType.ACCESS_DENIED],
+    ] as const) {
+      restApi.addGatewayResponse(id, {
+        type,
+        responseHeaders: {
+          'Access-Control-Allow-Origin': `'${allowedOrigins[0]}'`,
+          Vary: `'Origin'`,
+        },
+      });
+    }
 
     const restIntegration = new apigateway.LambdaIntegration(handler);
     const restJwtMethods: Array<{ method: string; scopes: string[] }> = [];

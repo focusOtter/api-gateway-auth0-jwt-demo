@@ -79,6 +79,21 @@ describe('otter demo handler', () => {
     expect(result.body.items).toHaveLength(3);
   });
 
+  it('reflects an allowed browser origin on Lambda responses', async () => {
+    process.env.ALLOWED_ORIGINS = 'https://one.example,https://two.example';
+    try {
+      const event = eventFor('GET /public');
+      event.headers = { origin: 'https://two.example' };
+      const response = await handler(event);
+      expect(response.headers).toMatchObject({
+        'access-control-allow-origin': 'https://two.example',
+        vary: 'Origin',
+      });
+    } finally {
+      delete process.env.ALLOWED_ORIGINS;
+    }
+  });
+
   it('accepts REST API proxy events with flattened authorizer claims', async () => {
     const event = restEventFor('GET', '/items', undefined, authClaims);
     (event.requestContext as { authorizer: Record<string, unknown> }).authorizer = authClaims;
